@@ -1,0 +1,7 @@
+# PyTorch is NOT listed here on purpose: on Windows, `pip install torch` from PyPI gives a
+# CPU-only build. setup_windows.ps1 installs the CUDA build that matches your NVIDIA driver
+# from download.pytorch.org, then installs the packages below.
+# After a successful setup, the exact versions used are frozen in requirements-lock.txt
+# (keep that file: it is what makes the paper's results reproducible).
+numpy>=1.24
+matplotlib>=3.7

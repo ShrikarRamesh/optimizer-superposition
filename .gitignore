@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+logs/
+results/quick_*
+figures/quick_*
+*.tmp
