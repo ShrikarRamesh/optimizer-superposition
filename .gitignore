@@ -4,3 +4,5 @@ logs/
 results/quick_*
 figures/quick_*
 *.tmp
+data_fineweb/*.bin
+results/**/ckpt.pt
