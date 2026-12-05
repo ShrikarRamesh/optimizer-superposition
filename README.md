@@ -1,69 +1,161 @@
-# toysup — does the optimizer change superposition? (Muon vs AdamW)
+<div align="center">
 
-Toy-model experiments for the optimizer × interpretability paper. Everything is small
-batched PyTorch (no external ML libraries), runs on CUDA if available and CPU otherwise.
+<img src="docs/assets/banner.svg" alt="Which Features Survive? The Optimizer Decides Under Superposition" width="100%"/>
 
-## Run on the RTX 4070 Ti (Windows) — 3 steps
+<br/>
 
-1. **Copy this whole `toysup` folder** to the GPU machine (pendrive is fine). Don't copy `.venv`.
-2. **Double-click `setup.bat`** (one time, ~5–15 min, mostly downloading PyTorch ~3 GB). It:
-   - reads your NVIDIA driver's CUDA version (`nvidia-smi`)
-   - finds Python 3.10–3.13 (tries `winget` to install 3.12 if missing)
-   - creates `.venv`, installs the **CUDA** build of PyTorch matching your driver
-     (newest first, automatic fallback), then numpy/matplotlib
-   - freezes exact versions to `requirements-lock.txt`
-   - runs `check_env.py`: GPU correctness test + speed benchmark + time estimate
-3. **Double-click `run_all.bat`.** Optional first: `run_all.bat quick` in a terminal (1-min smoke test).
+![python](https://img.shields.io/badge/python-3.10--3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![pytorch](https://img.shields.io/badge/PyTorch-CUDA-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)
+![prereg](https://img.shields.io/badge/pre--registered-failures%20included-3fb950?style=for-the-badge)
+![status](https://img.shields.io/badge/status-preprint%20in%20prep-f0883e?style=for-the-badge)
+![views](https://hits.sh/github.com/ShrikarRamesh/optimizer-superposition.svg?style=for-the-badge&label=views&color=a371f7)
 
-`run_all` is **resumable**: finished experiments (and each Exp-4 config) are skipped, so if the
-machine reboots, just run it again. Logs go to `logs\`.
+**Shrikar Ramesh** · RNS Institute of Technology, Bengaluru
 
-Before a long run: set Windows power plan so the PC doesn't sleep (Settings → System → Power →
-Screen and sleep → Never), and keep the window open.
+[Paper (arXiv, soon)](#-paper) · [Key results](#-key-results) · [Reproduce](#-reproduce-it) · [Pre-registration](HYPOTHESES.md)
 
-## What runs
+</div>
 
-| Step | Script | Question | Output |
-|---|---|---|---|
-| Exp 1 | `toy_superposition.py`, `analyze_exp1.py` | Classic toy model: does Muon change superposition at matched loss? | `results/exp1_*`, `figures/exp1_*` |
-| Exp 2 | `exp2_tail.py` | Power-law feature frequency: head vs tail features | `results/exp2_tail.json` |
-| Exp 2b | `exp2_tail.py --control` | Same, both optimizers with matched bias LR | `results/exp2b_control_bias.json`, `figures/exp2_tail_main.png` |
-| Exp 3 | `exp3_assoc_memory.py` | **Positive control**: reproduce "Muon better on rare items" in associative memory | `results/exp3_assoc_memory.json` |
-| Exp 4 | `exp4_robustness.py`, `summarize_exp4.py` | Does the Exp 2 reversal hold with 10 seeds, 3 sizes, 4 alphas, 2 LR-selection rules? | `results/exp4/SUMMARY.md`, `figures/exp4_ratios.png` |
-| Exp 4b | `--muon-momentum 0.9` | Same, different Muon momentum | `results/exp4_mom0.9/` |
-| Exp 4 (exploratory) | `analyze_contested.py` | Effect vs how contested rare features are | `figures/exp4_contested.png` |
-| **Exp 5** | `run_exp5.bat` / `exp5_capacity.py` | **Confirmatory, pre-registered:** capacity sweep, fresh seeds | `results/exp5/VERDICT.md`, `figures/exp5_capacity.png` |
+---
 
-Every script also accepts `--device cuda|cpu|auto`, `--quick`, `--force` (re-run even if done).
-Pre-registered hypotheses and decision rules: `HYPOTHESES.md` (append results, never edit the hypotheses).
+## ⚡ The one-paragraph version
 
-## Mechanism experiments (`mech.py`, CPU is fine)
-`python mech.py all` (~1 h on CPU; minutes on the GPU): M1 training dynamics, M2/M2b optimizer switching (when are rare
-features lost?), M3 dose-response of spectral flattening (U S^p V^T, p=0 Muon ... p=1 momentum SGD).
-M4 rotates features away from parameter coordinates; M5 tests sign-momentum (element-wise normalization only).
-Results: `results/mech/REPORT.md`, `figures/mech_*.png`. `python mech_frontier.py` -> rare-vs-total loss frontier.
+A neural network stores more features than it has dimensions by packing them into overlapping directions: **superposition**. When capacity runs out, *something has to be dropped*. This repo shows that **the optimizer decides what gets dropped**. In a toy superposition model, **AdamW keeps more rare features than Muon**, in 30 of 30 contested seeds. The gap holds against momentum SGD, rotated bases and per-seed best learning rates. It is a **capacity-window effect**: it exists only between "everything fits" and "nothing fits". The choice is made **early**, and switching AdamW → Muon late costs little. In small language models the tilt is real but **small**, and gone at the largest width tested.
 
-## Transformer phase (`run_lm.bat`, needs the GPU)
-Small GPTs (4 layers, widths 128/256/512) on FineWeb, AdamW vs Muon, loss on frequent vs rare tokens.
-Pre-registered predictions are in HYPOTHESES.md.
-1. **`run_lm.bat`**: installs `huggingface_hub`, downloads ~400 MB of pre-tokenized FineWeb
-   (once), runs a 6-run LR sweep, then the 6 main runs, then writes `results/lm/REPORT.md` + `figures/lm_bucket_ratios.png`.
-   The window shows train loss, tokens/s and an ETA for every run. Likely total: 1-2 h on the 4070 Ti;
-   it checkpoints every 250 steps, so close it whenever you need to and rerun later.
-2. **`run_lm_seed2.bat`** (later): second seed of the main runs. Needed for the final verdict.
-If the download fails on the college network: download `fineweb_val_000000.bin` and `fineweb_train_000001.bin`
-from huggingface.co/datasets/kjj0/fineweb10B-gpt2 elsewhere and put them in `toysup\data_fineweb\`.
+Every hypothesis was written down **before** its run. The ones that failed are reported too.
 
-## What to send back
-`results\` (all json/md), `figures\`, `logs\`, `requirements-lock.txt`. Small; fits on the pendrive.
+<div align="center">
+<img src="docs/assets/rare_features.gif" width="85%" alt="Rare features kept by optimizer"/>
+</div>
 
-## Linux / WSL2 / EC2
-`bash setup_linux.sh` then `bash run_all.sh` (or `bash run_all.sh quick`).
+## 🔬 Key results
 
-## Troubleshooting
-- **"CUDA usable: False"** → update the NVIDIA driver, delete `.venv`, run `setup.bat` again.
-- **pip download fails on college network** → proxy: open a terminal and run
-  `set HTTPS_PROXY=http://<proxy>:<port>` then `setup.bat`; or set up once on a phone hotspot.
-- **"running scripts is disabled"** → always launch via the `.bat` files (they bypass the policy for this run only).
-- **Python just installed by winget** → close the window and run `setup.bat` again.
-- **Out of GPU memory** (shouldn't happen: the largest run uses <1 GB of 12 GB) → close other GPU programs; rerun (it resumes).
+| # | Finding | Evidence |
+|---|---|---|
+| 1 | **AdamW keeps more rare features than Muon** in contested configurations | 39/40 seeds (LR picked by total loss), 40/40 (LR picked by tail loss); gap −15 to −28 pp |
+| 2 | **Muon needs ~9–14 % more width** to keep the same rare features | capacity sweep, fresh seeds (Exp 5) |
+| 3 | **Muon ≈ normalized momentum SGD**, so it is the orthogonalised-update geometry, not a quirk of Muon's code | mechanism replication, 10 seeds |
+| 4 | **Not a basis artefact**: rotating the basis leaves AdamW still ahead | rotated-AdamW arm |
+| 5 | **Sign updates alone are not enough** | sign-momentum arm |
+| 6 | **The choice is made early**: a late AdamW → Muon switch keeps most of AdamW's rare features | switch at 2 / 5 / 10 / 30 % of training |
+| 7 | **Language models: small tilt, not universal** | 4-layer GPT, 3 widths, 2 seeds; present at d = 128 / 256, gone at d = 512 |
+
+<div align="center">
+<img src="docs/assets/switch.gif" width="85%" alt="Switching AdamW to Muon"/>
+</div>
+
+<details>
+<summary><b>📈 All paper figures (click)</b></summary>
+
+| | |
+|---|---|
+| <img src="docs/assets/fig1_capacity.png"/> | <img src="docs/assets/fig2_reversal.png"/> |
+| <img src="docs/assets/fig3_switch.png"/> | <img src="docs/assets/fig4_mechanism.png"/> |
+| <img src="docs/assets/fig5_lm.png"/> | |
+
+</details>
+
+### Honest limits
+
+- Toy results are strong; the **language-model effect is small** and does not reach d = 512.
+- The exact AdamW ingredient behind the effect is still **open**.
+- The AdamW → Muon switch is a **compromise**, not a free win: it keeps 27–88 % of Muon's LM gain.
+- Hypotheses that **failed** (H-LM1b, H-SW1, HR4, H5b at the onset boundary) are in [`HYPOTHESES.md`](HYPOTHESES.md) next to the ones that passed.
+
+## 🧪 The setup in 20 seconds
+
+| | |
+|---|---|
+| **Toy model** | `x' = ReLU(WᵀWx + b)`, n = 200 features, power-law activation `pᵢ = 0.25·(i+1)^−α`, hidden width m. "Rare" = bottom 100 features; "kept" = column norm > 0.5 |
+| **Optimizers** | AdamW · Muon (Nesterov 0.95, 5 Newton–Schulz iterations) · normalized momentum SGD · sign-momentum · rotated variants |
+| **Fair comparison** | each optimizer at its **per-seed best LR**; a configuration is *contested* when the pooled kept fraction is in [0.15, 0.85] |
+| **LM check** | 4-layer GPT, d = 128 / 256 / 512 (7.3M / 16.1M / 38.6M params), 100M FineWeb tokens, 6103 steps, bf16 |
+
+## 🚀 Reproduce it
+
+> ### ⚠️ FineWeb is **not** included in this repo
+> The language-model experiments train on **FineWeb (GPT-2 tokens)**, about 100M tokens (~400 MB). **I do not redistribute it.** The script downloads it for you from Hugging Face ([`kjj0/fineweb10B-gpt2`](https://huggingface.co/datasets/kjj0/fineweb10B-gpt2)) into `data_fineweb/`, which is git-ignored. The toy experiments need **no data at all**.
+
+### 1 · Setup
+
+**Windows + NVIDIA GPU** (what the paper used: RTX 4070 Ti)
+```bat
+setup.bat
+```
+It detects your driver's CUDA version, builds `.venv`, installs the matching CUDA PyTorch, freezes `requirements-lock.txt`, then runs `check_env.py` (GPU correctness test + speed benchmark).
+
+**Linux / macOS**
+```bash
+bash setup_linux.sh
+source .venv/bin/activate
+python check_env.py
+```
+
+### 2 · Toy experiments (no data, CPU is fine for the mechanism part)
+
+```bash
+bash run_all.sh quick          # 1-minute smoke test   (Windows: run_all.bat quick)
+bash run_all.sh                # Exps 1-4              (Windows: run_all.bat)
+python exp5_capacity.py        # Exp 5: pre-registered capacity sweep (Windows: run_exp5.bat)
+bash run_mech_rep.sh           # mechanism replication + AdamW→Muon switch (Windows: run_mech_rep.bat)
+```
+Everything is **resumable**: rerun the same command and finished runs are skipped.
+
+### 3 · Language-model experiments
+
+```bash
+python lm.py download          # fetches FineWeb from Hugging Face (~400 MB)
+python lm.py sweep             # LR sweep
+python lm.py seeds             # main runs
+python lm.py lrcheck           # best-LR edge check
+python lm.py final             # AdamW 0.003 control + AdamW→Muon switch at 30 %
+python lm.py report            # tables
+```
+No data or GPU handy? `python lm.py download --synthetic` followed by any stage with `--synthetic` runs a tiny smoke test.
+
+| Stage | What it does | Time on RTX 4070 Ti |
+|---|---|---|
+| each LM run | one training run | ~10–18 min |
+| `final` | 10 runs: LR control + switch | ~2.5 h |
+| toy Exps 1–5 | everything else | minutes to a couple of hours |
+
+## 📂 Map of the repo
+
+```
+toy_superposition.py   core toy model + optimizers (AdamW, Muon, SGD, sign, rotated)
+exp2_tail.py           head vs tail features under a power law
+exp3_assoc_memory.py   positive control: Muon wins on rare items (convex setting)
+exp4_robustness.py     10 seeds · 3 sizes · 4 alphas · 2 LR-selection rules
+exp5_capacity.py       CONFIRMATORY capacity sweep (pre-registered)
+mech.py, mech_rep.py   mechanism arms + replication + AdamW→Muon switch
+lm.py, lm_report.py    4-layer GPT on FineWeb, frequency-bucket losses
+HYPOTHESES.md          every hypothesis, written BEFORE its run. Append-only.
+docs/assets/           figures and animations
+```
+
+## 🧾 Pre-registration
+
+[`HYPOTHESES.md`](HYPOTHESES.md) is **append-only**. Hypotheses and decision rules are written before the corresponding run; results are appended after. Where a hypothesis failed, it says so.
+
+## 📄 Paper
+
+*Which Features Survive? The Optimizer Decides Under Superposition.* Shrikar Ramesh. **arXiv link coming.**
+
+```bibtex
+@misc{ramesh2027features,
+  title  = {Which Features Survive? The Optimizer Decides Under Superposition},
+  author = {Ramesh, Shrikar},
+  year   = {2027},
+  note   = {Preprint}
+}
+```
+
+## 🙏 Acknowledgements
+
+Data: FineWeb tokens pre-tokenized by the modded-nanogpt project (`kjj0/fineweb10B-gpt2`). Muon follows the public Newton–Schulz implementation. Code and drafting were done with an AI assistant (Claude, Anthropic); every experiment was chosen, run, and checked by the author.
+
+<div align="center">
+
+<sub>If this saved you a few GPU-hours, ⭐ the repo.</sub>
+
+</div>
