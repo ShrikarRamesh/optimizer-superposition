@@ -1,18 +1,18 @@
 <div align="center">
 
-<img src="docs/assets/banner.svg" alt="Which Features Survive? The Optimizer Decides Under Superposition" width="100%"/>
+<img src="docs/assets/banner.svg" alt="How Many Rare Features Survive? AdamW and Muon Under Superposition" width="100%"/>
 
 <br/>
 
 ![python](https://img.shields.io/badge/python-3.10--3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![pytorch](https://img.shields.io/badge/PyTorch-CUDA-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)
-![prereg](https://img.shields.io/badge/pre--registered-failures%20included-3fb950?style=for-the-badge)
+![prereg](https://img.shields.io/badge/hypothesis%20log-failures%20included-3fb950?style=for-the-badge)
 ![status](https://img.shields.io/badge/status-preprint%20in%20prep-f0883e?style=for-the-badge)
 ![views](https://hits.sh/github.com/ShrikarRamesh/optimizer-superposition.svg?style=for-the-badge&label=views&color=a371f7)
 
 **Shrikar Ramesh** · RNS Institute of Technology, Bengaluru
 
-[Paper (arXiv, soon)](#-paper) · [Key results](#-key-results) · [Reproduce](#-reproduce-it) · [Pre-registration](HYPOTHESES.md)
+[Paper (arXiv, soon)](#-paper) · [Key results](#-key-results) · [Reproduce](#-reproduce-it) · [Hypothesis log](HYPOTHESES.md)
 
 </div>
 
@@ -20,9 +20,9 @@
 
 ## ⚡ The one-paragraph version
 
-A neural network stores more features than it has dimensions by packing them into overlapping directions: **superposition**. When capacity runs out, *something has to be dropped*. This repo shows that **the optimizer decides what gets dropped**. In a toy superposition model, **AdamW keeps more rare features than Muon**, in 30 of 30 contested seeds. The gap holds against momentum SGD, rotated bases and per-seed best learning rates. It is a **capacity-window effect**: it exists only between "everything fits" and "nothing fits". The choice is made **early**, and switching AdamW → Muon late costs little. In small language models the tilt is real but **small**, and gone at the largest width tested.
+A neural network stores more features than it has dimensions by packing them into overlapping directions: **superposition**. When capacity runs out, *something has to be dropped*. This repo shows that **the optimizer changes how many rare features get kept**. In a toy superposition model, **AdamW keeps more rare features than Muon** (counted, not identified), in 39 of 40 seed comparisons (40 of 40 when the learning rate is picked by tail loss) in the confirmatory capacity sweep. The gap holds against momentum SGD, rotated bases and per-seed best learning rates. It is a **capacity-window effect**: it exists only between "everything fits" and "nothing fits". The choice is **largely made in the first 10–30 % of training**, and switching AdamW → Muon late costs little. In small language models the tilt is **small and suggestive** (the Muon runs used a different embedding LR than most AdamW baselines; see `results/lm/MATCHED_BASELINE.md`), with no clear trend in width.
 
-Every hypothesis was written down **before** its run. The ones that failed are reported too.
+Every hypothesis was written in a self-kept log before its run (not an external registry). The ones that failed are reported too.
 
 <div align="center">
 <img src="docs/assets/rare_features.gif" width="85%" alt="Rare features kept by optimizer"/>
@@ -32,13 +32,13 @@ Every hypothesis was written down **before** its run. The ones that failed are r
 
 | # | Finding | Evidence |
 |---|---|---|
-| 1 | **AdamW keeps more rare features than Muon** in contested configurations | 39/40 seeds (LR picked by total loss), 40/40 (LR picked by tail loss); gap −15 to −28 pp |
-| 2 | **Muon needs ~9–14 % more width** to keep the same rare features | capacity sweep, fresh seeds (Exp 5) |
-| 3 | **Muon ≈ normalized momentum SGD**, so it is the orthogonalised-update geometry, not a quirk of Muon's code | mechanism replication, 10 seeds |
-| 4 | **Not a basis artefact**: rotating the basis leaves AdamW still ahead | rotated-AdamW arm |
+| 1 | **AdamW keeps more rare features than Muon** (counted, not identified) in contested configurations | 39/40 seeds (LR picked by total loss), 40/40 (LR picked by tail loss); gap −15 to −28 pp |
+| 2 | **Muon needs ~9–14 % more width** to represent half of the rare features | capacity sweep, fresh seeds (Exp 5) |
+| 3 | **Muon ≈ normalized momentum SGD** in rare features kept, so the loss is **not** due to Muon's spectral flattening; what protects rare features in AdamW is still unexplained | mechanism replication, 10 seeds |
+| 4 | **Rotating the basis shrinks AdamW's lead at two of three configs but does not remove it** | rotated-AdamW arm |
 | 5 | **Sign updates alone are not enough** | sign-momentum arm |
-| 6 | **The choice is made early**: a late AdamW → Muon switch keeps most of AdamW's rare features | switch at 2 / 5 / 10 / 30 % of training |
-| 7 | **Language models: small tilt, not universal** | 4-layer GPT, 3 widths, 2 seeds; present at d = 128 / 256, gone at d = 512 |
+| 6 | **The choice is largely made early**: a late AdamW → Muon switch keeps most of AdamW's rare features; a 2 % switch loses many | switch at 2 / 5 / 10 / 30 % of training |
+| 7 | **Language models: small, suggestive tilt** | 4-layer GPT, 3 widths, 2 seeds; size and sign depend on the AdamW baseline; embedding LR differs between arms; no clear width trend |
 
 <div align="center">
 <img src="docs/assets/switch.gif" width="85%" alt="Switching AdamW to Muon"/>
@@ -57,7 +57,7 @@ Every hypothesis was written down **before** its run. The ones that failed are r
 
 ### Honest limits
 
-- Toy results are strong; the **language-model effect is small** and does not reach d = 512.
+- Toy results are strong; the **language-model effect is small** and has no clear trend in width and depends on the AdamW baseline.
 - The exact AdamW ingredient behind the effect is still **open**.
 - The AdamW → Muon switch is a **compromise**, not a free win: it keeps 27–88 % of Muon's LM gain.
 - Hypotheses that **failed** (H-LM1b, H-SW1, HR4, H5b at the onset boundary) are in [`HYPOTHESES.md`](HYPOTHESES.md) next to the ones that passed.
@@ -96,7 +96,7 @@ python check_env.py
 ```bash
 bash run_all.sh quick          # 1-minute smoke test   (Windows: run_all.bat quick)
 bash run_all.sh                # Exps 1-4              (Windows: run_all.bat)
-python exp5_capacity.py        # Exp 5: pre-registered capacity sweep (Windows: run_exp5.bat)
+python exp5_capacity.py        # Exp 5: capacity sweep (hypotheses logged beforehand) (Windows: run_exp5.bat)
 bash run_mech_rep.sh           # mechanism replication + AdamW→Muon switch (Windows: run_mech_rep.bat)
 ```
 Everything is **resumable**: rerun the same command and finished runs are skipped.
@@ -126,26 +126,26 @@ toy_superposition.py   core toy model + optimizers (AdamW, Muon, SGD, sign, rota
 exp2_tail.py           head vs tail features under a power law
 exp3_assoc_memory.py   positive control: Muon wins on rare items (convex setting)
 exp4_robustness.py     10 seeds · 3 sizes · 4 alphas · 2 LR-selection rules
-exp5_capacity.py       CONFIRMATORY capacity sweep (pre-registered)
+exp5_capacity.py       confirmatory capacity sweep (hypotheses logged beforehand)
 mech.py, mech_rep.py   mechanism arms + replication + AdamW→Muon switch
 lm.py, lm_report.py    4-layer GPT on FineWeb, frequency-bucket losses
-HYPOTHESES.md          every hypothesis, written BEFORE its run. Append-only.
+HYPOTHESES.md          self-kept log of hypotheses, written before each run; one file I edit, see the git history
 docs/assets/           figures and animations
 ```
 
-## 🧾 Pre-registration
+## 🧾 Hypothesis log
 
-[`HYPOTHESES.md`](HYPOTHESES.md) is **append-only**. Hypotheses and decision rules are written before the corresponding run; results are appended after. Where a hypothesis failed, it says so.
+[`HYPOTHESES.md`](HYPOTHESES.md) is a **self-kept log (one file I edit; see the git history)**: hypotheses and decision rules were written before the corresponding run and results appended after. It is **not an external registry**, and its dates are the author's own records, not independent timestamps. Where a hypothesis failed, it says so.
 
 ## 📄 Paper
 
-*Which Features Survive? The Optimizer Decides Under Superposition.* Shrikar Ramesh. **arXiv link coming.**
+*How Many Rare Features Survive? AdamW and Muon Under Superposition.* Shrikar Ramesh. **arXiv link coming.**
 
 ```bibtex
-@misc{ramesh2027features,
-  title  = {Which Features Survive? The Optimizer Decides Under Superposition},
+@misc{ramesh2026features,
+  title  = {How Many Rare Features Survive? AdamW and Muon Under Superposition},
   author = {Ramesh, Shrikar},
-  year   = {2027},
+  year   = {2026},
   note   = {Preprint}
 }
 ```
