@@ -20,7 +20,7 @@
 
 ## ⚡ The one-paragraph version
 
-A neural network stores more features than it has dimensions by packing them into overlapping directions: **superposition**. When capacity runs out, *something has to be dropped*. This repo shows that **the optimizer changes how many rare features get kept**. In a toy superposition model, **AdamW keeps more rare features than Muon** (counted, not identified), in 39 of 40 seed comparisons (40 of 40 when the learning rate is picked by tail loss) in the confirmatory capacity sweep. The gap holds against momentum SGD, rotated bases and per-seed best learning rates. It is a **capacity-window effect**: it exists only between "everything fits" and "nothing fits". The choice is **largely made in the first 10–30 % of training**, and switching AdamW → Muon late costs little. In small language models the tilt is **small and suggestive** (the Muon runs used a different embedding LR than most AdamW baselines; see `results/lm/MATCHED_BASELINE.md`), with no clear trend in width.
+A neural network stores more features than it has dimensions by packing them into overlapping directions: **superposition**. When capacity runs out, *something has to be dropped*. This repo shows that **the optimizer changes how many rare features get kept**. In a toy superposition model, **AdamW keeps more rare features than Muon** (counted, not identified), in 39 of 40 seed comparisons (40 of 40 when the learning rate is picked by tail loss) in the confirmatory capacity sweep. The gap holds against momentum SGD, rotated bases and per-seed best learning rates. It is a **capacity-window effect**: it exists only between "everything fits" and "nothing fits". The choice is **largely made in the first 10–30 % of training**, and switching AdamW → Muon late costs little. In small language models there is a **small tilt** of the same sign at widths 128 and 256 (4/4 runs, pre-registered control with matched embedding LR, see `results/lm/EMBCHECK.md`), about zero at width 512; two seeds per width.
 
 Every hypothesis was written in a self-kept log before its run (not an external registry). The ones that failed are reported too.
 
@@ -38,7 +38,7 @@ Every hypothesis was written in a self-kept log before its run (not an external 
 | 4 | **Rotating the basis shrinks AdamW's lead at two of three configs but does not remove it** | rotated-AdamW arm |
 | 5 | **Sign updates alone are not enough** | sign-momentum arm |
 | 6 | **The choice is largely made early**: a late AdamW → Muon switch keeps most of AdamW's rare features; a 2 % switch loses many | switch at 2 / 5 / 10 / 30 % of training |
-| 7 | **Language models: small, suggestive tilt** | 4-layer GPT, 3 widths, 2 seeds; size and sign depend on the AdamW baseline; embedding LR differs between arms; no clear width trend |
+| 7 | **Language models: small tilt, survives the embedding-LR control** | 4-layer GPT, 3 widths, 2 seeds; tail penalty +0.009 to +0.028 at widths 128/256 (4/4), ≈0 at 512; size depends on the AdamW baseline |
 
 <div align="center">
 <img src="docs/assets/switch.gif" width="85%" alt="Switching AdamW to Muon"/>
@@ -57,7 +57,7 @@ Every hypothesis was written in a self-kept log before its run (not an external 
 
 ### Honest limits
 
-- Toy results are strong; the **language-model effect is small** and has no clear trend in width and depends on the AdamW baseline.
+- Toy results are strong; the **language-model effect is small** (about 1–3 pp of relative loss at widths 128/256, ≈0 at 512), rests on two seeds per width and depends on the AdamW baseline.
 - The exact AdamW ingredient behind the effect is still **open**.
 - The AdamW → Muon switch is a **compromise**, not a free win: it keeps 27–88 % of Muon's LM gain.
 - Hypotheses that **failed** (H-LM1b, H-SW1, HR4, H5b at the onset boundary) are in [`HYPOTHESES.md`](HYPOTHESES.md) next to the ones that passed.
@@ -109,6 +109,7 @@ python lm.py sweep             # LR sweep
 python lm.py seeds             # main runs
 python lm.py lrcheck           # best-LR edge check
 python lm.py final             # AdamW 0.003 control + AdamW→Muon switch at 30 %
+python lm.py embcheck          # Muon with embeddings at 3e-3 (embedding-LR control) -> results/lm/EMBCHECK.md
 python lm.py report            # tables
 ```
 No data or GPU handy? `python lm.py download --synthetic` followed by any stage with `--synthetic` runs a tiny smoke test.
