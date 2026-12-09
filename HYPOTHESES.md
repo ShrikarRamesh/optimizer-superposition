@@ -195,3 +195,18 @@ same computation as the AdamW-0.003 run with the same seed, so the switch is com
 - H-SW2 (the switch still gains from Muon): switch val loss < AdamW-0.003 val loss at every width and seed (6/6).
 Descriptive: share of Muon's val-loss gain the switch keeps = (AdamW - switch) / (AdamW - Muon).
 Caveat: Muon's runs used AdamW LR 0.004 for embeddings/norms, the switch uses 0.003; reported, not corrected.
+
+## Embedding-LR control (written 2026-12-09 13:38 IST, BEFORE the runs)
+
+Problem: in the Table 1 Muon runs, embeddings and norms used AdamW at lr 0.004; the AdamW baseline is the lr 0.003 run in 5 of 6 pairs. The arms differ in embedding LR.
+
+Disclosure: the pass threshold and the decision rule below were set after the Step 0a numbers had been seen. At width 128 seed 0, AdamW 0.003 is a poor run (loss about 5.20), which inflates that pair's penalty; the penalty against the better baseline (AdamW 0.004) is also reported.
+
+Runs: Muon (matrix lr 0.01, as before) with AdamW lr 0.003 on embeddings and norms, widths 128 and 256 first (4 runs, seeds 0 and 1), then width 512 (2 runs, optional). Baseline for every pair: pure AdamW at lr 0.003, same width and seed. Statistic: tail penalty r_TAIL - r_HEAD, as before.
+
+H-EMB1: the tail penalty is positive in every one of the 4 runs at widths 128 and 256.
+H-EMB2: the mean tail penalty at width 128 is at least +0.003.
+Decision rule: if H-EMB1 passes, the embedding-LR mismatch does not explain the tilt at those widths. If 2 or 3 of 4 are positive, call the tilt inconclusive. If 0 or 1 of 4 are positive, the tilt in Table 1 is attributed to the mismatch and the paper's language-model claim is withdrawn.
+Width 512 is reported either way, with no hypothesis (against the 3e-3 baseline its penalty was near zero; against 4e-3 it is reported as positive, so no direction is predicted).
+Note: the matched-baseline comparison against AdamW 0.004 (Step 0) was suggested by a reviewer and computed before these runs; it is reported as exploratory.
+Also reported, not hypotheses: the ratio r_MID, and the size of the change in the penalty compared with Table 1.
