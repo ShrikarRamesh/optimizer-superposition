@@ -6,3 +6,5 @@ figures/quick_*
 *.tmp
 data_fineweb/*.bin
 results/**/ckpt.pt
+data_synthetic/
+results/lm_synthetic/

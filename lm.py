@@ -310,8 +310,12 @@ def best_lrs(tag):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["download", "sweep", "main", "seeds", "lrcheck", "final", "report"])
+    ap.add_argument("stage", choices=["download", "sweep", "main", "seeds", "lrcheck", "final", "embcheck", "report"])
     ap.add_argument("--device", default="auto"); ap.add_argument("--synthetic", action="store_true")
+    ap.add_argument("--micro", type=int, default=None,
+                    help="micro-batch (default 16); accum = 32 // micro keeps 16,384 tokens per step")
+    ap.add_argument("--widths", type=int, nargs="+", default=None,
+                    help="embcheck only: widths to run (default 128 256 512)")
     args = ap.parse_args()
     device = torch.device("cuda" if (args.device == "auto" and torch.cuda.is_available()) else
                           ("cpu" if args.device == "auto" else args.device))
@@ -328,6 +332,10 @@ def main():
         import lm_report; return lm_report.report(RUNS)
     scale = 0.01 if args.synthetic else 1.0      # synthetic = tiny smoke test
     kw = dict(seq=128, micro=4, accum=2, eval_tokens=50_000, log_every=5, ckpt_every=10) if args.synthetic else {}
+    if args.micro is not None:
+        if args.micro < 1 or 32 % args.micro:
+            sys.exit("--micro must divide 32")
+        kw.update(micro=args.micro, accum=32 // args.micro)
     if args.stage == "sweep":
         for opt, grid in [("adamw", SWEEP["adam"]), ("muon", SWEEP["muon"])]:
             for lr in grid:
@@ -348,6 +356,8 @@ def main():
         lrcheck(data_dir, device, scale, kw)
     if args.stage == "final":
         final(data_dir, device, scale, kw)
+    if args.stage == "embcheck":
+        embcheck(data_dir, device, scale, kw, widths=args.widths or [128, 256, 512])
 
 
 # ----------------------------------------------------------------------------- LR check (reviewer: "grid edges")
@@ -400,6 +410,7 @@ def lrcheck_report():
 
 # ----------------------------------------------------------------------------- final stage (pre-registered 2026-12-04)
 FINAL_LR_ADAM, FINAL_LR_MUON, SWITCH_FRAC = 3e-3, 1e-2, 0.3
+EMB_LR = 3e-3   # embeddings/norms AdamW LR for the control; matches the AdamW baseline
 
 
 def final(data_dir, device, scale, kw):
@@ -469,6 +480,76 @@ def final_report():
               "" if len(sw_rows) == 6 else f"[incomplete: {len(sw_rows)}/6 switch runs]"]
     text = "\n".join(L); print(text)
     (RUNS / "FINAL.md").write_text(text + "\n", encoding="utf-8")
+
+
+# ----------------------------------------------------------------------------- embedding-LR control
+def embcheck(data_dir, device, scale, kw, widths):
+    """Muon (matrix lr FINAL_LR_MUON) with embeddings/norms on AdamW at EMB_LR (= the AdamW baseline's LR).
+    Widths on the outside so the runs that decide H-EMB1 (128, 256) finish first. A CUDA OOM skips that run only.
+    Writes results/lm/EMBCHECK.md. See HYPOTHESES.md, 'Embedding-LR control'."""
+    for d in widths:
+        for seed in (0, 1):
+            name = f"embcheck_d{d}_muon_s{seed}"
+            try:
+                train_run(name, "muon", d, MAIN["layers"], int(MAIN["tokens"] * scale), EMB_LR, FINAL_LR_MUON,
+                          seed, data_dir, device, **kw)
+            except torch.cuda.OutOfMemoryError as e:
+                print(f"[OOM] {name}: {str(e).splitlines()[0]}\n      skipped; try a smaller --micro "
+                      f"(the run resumes from its checkpoint if one exists)", flush=True)
+                torch.cuda.empty_cache()
+    embcheck_report()
+
+
+def embcheck_report():
+    load = lambda p: json.load(open(p)) if p.exists() else None
+    ratios = lambda x, a: {b: x[b] / a[b] for b in ("head", "mid", "tail", "loss")}
+    L = ["# Embedding-LR control (pre-registered in HYPOTHESES.md, 'Embedding-LR control')", "",
+         f"Muon: matrix lr {FINAL_LR_MUON}, embeddings/norms AdamW lr {EMB_LR}. Baseline: pure AdamW lr {FINAL_LR_ADAM}, same width and seed.",
+         "Table 1 = the old Muon run (`main_d{d}_muon_s{seed}`, embeddings/norms at 0.004) against the same AdamW baseline.", "",
+         "| width | seed | AdamW val | Muon val | r_HEAD | r_MID | r_TAIL | tail penalty | Table 1 penalty | change |",
+         "|---|---|---|---|---|---|---|---|---|---|"]
+    pen = {}
+    for d in MAIN["widths"]:
+        for seed in (0, 1):
+            mu = load(RUNS / f"embcheck_d{d}_muon_s{seed}" / "result.json")
+            a = load(RUNS / f"lrcheck_d{d}_adamw_lr{FINAL_LR_ADAM}_s{seed}" / "result.json")
+            old = load(RUNS / f"main_d{d}_muon_s{seed}" / "result.json")
+            if not mu or not a:
+                L.append(f"| {d} | {seed} | {'%.4f' % a['loss'] if a else 'missing'} | "
+                         f"{'missing (not run)' if not mu else '%.4f' % mu['loss']} | | | | | | |")
+                continue
+            r = ratios(mu, a); p = r["tail"] - r["head"]; pen[(d, seed)] = p
+            if old:
+                ro = ratios(old, a); p0 = ro["tail"] - ro["head"]; t1, ch = f"{p0:+.4f}", f"{p - p0:+.4f}"
+            else:
+                t1 = ch = "n/a"
+            L.append(f"| {d} | {seed} | {a['loss']:.4f} | {mu['loss']:.4f} | {r['head']:.4f} | {r['mid']:.4f} | "
+                     f"{r['tail']:.4f} | {p:+.4f} | {t1} | {ch} |")
+    decisive = [(d, s) for d in (128, 256) for s in (0, 1)]
+    have = [k for k in decisive if k in pen]
+    L.append("")
+    if len(have) < 4:
+        L.append(f"[incomplete: {len(have)}/4 width 128/256 runs finished; no verdict]")
+    else:
+        npos = sum(pen[k] > 0 for k in decisive)
+        m128 = float(np.mean([pen[(128, 0)], pen[(128, 1)]]))
+        L += ["Verdicts:",
+              f"- H-EMB1 tail penalty > 0 in all 4 runs (widths 128, 256): {'PASS' if npos == 4 else 'FAIL'} "
+              f"({npos}/4 positive: {', '.join(f'd{d} s{s} {pen[(d, s)]:+.4f}' for d, s in decisive)})",
+              f"- H-EMB2 mean tail penalty at width 128 >= +0.003: {'PASS' if m128 >= 0.003 else 'FAIL'} ({m128:+.4f})", ""]
+        if npos == 4:
+            L.append("Decision rule: H-EMB1 passes, so the embedding-LR mismatch does not explain the tilt at widths 128 and 256.")
+        elif npos >= 2:
+            L.append(f"Decision rule: {npos} of 4 positive, so the tilt is inconclusive.")
+        else:
+            L.append(f"Decision rule: only {npos} of 4 positive, so the tilt in Table 1 is attributed to the embedding-LR "
+                     "mismatch and the paper's language-model claim is withdrawn.")
+    if any(k[0] == 512 for k in pen):
+        L += ["", "Width 512 is reported with no hypothesis."]
+    L += ["", "Also reported, not hypotheses: r_MID and the change in penalty versus Table 1 (columns above)."]
+    text = "\n".join(L); print(text)
+    RUNS.mkdir(parents=True, exist_ok=True)
+    (RUNS / "EMBCHECK.md").write_text(text + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
